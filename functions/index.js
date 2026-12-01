@@ -367,6 +367,16 @@ async function handle_message(event) {
       }
     }
 
+    // Totals of the current wallet: "วันนี้" / "เมื่อวาน" / "เดือนนี้" (today /
+    // yesterday / month), in the wallet's own time zone (backend /api/period).
+    if (Object.hasOwn(PERIOD_WORDS, notifyKey)) {
+      try {
+        return await periodReply(userid, PERIOD_WORDS[notifyKey]);
+      } catch (error) {
+        return apiErrorMessage(error, "No wallet found, please create wallet first");
+      }
+    }
+
     let wallet;
     try {
       wallet = await getWallet(userid);
@@ -857,6 +867,8 @@ function defaultQuickReply() {
   const msg = (label, text) => ({ type: "action", action: { type: "message", label, text } });
   return {
     items: [
+      msg("📆 วันนี้", "วันนี้"),
+      msg("🗓️ เดือนนี้", "เดือนนี้"),
       msg("📊 ยอดรวม", "sumall"),
       msg("📅 รายเดือน", "sumbymonth"),
       msg("🏷️ โน้ตเดือนนี้", "sumbynote -m"),
@@ -946,6 +958,10 @@ function recordCard(d, { wallet, time, avg }) {
 function budgetText(b) {
   if (!b) return null;
   const m = (v) => fmtMoney(v, false);
+  if (b.level === "fast") {
+    // ran ahead of the month (backend budget.js "fast"; same rule as the web app)
+    return `⚡ ${b.icon} ${b.label} ใช้เร็วกว่ากำหนด · ใช้ไป ${b.used}% แต่เดือนผ่านไป ${b.gone}% (${m(b.spent)} / ${m(b.amount)})`;
+  }
   return b.level === "over"
     ? `🚨 เกินงบ ${b.icon} ${b.label} แล้ว ${m(b.spent)} / ${m(b.amount)} (เกิน ${m(b.spent - b.amount)})`
     : `⚠️ งบ ${b.icon} ${b.label} ใช้ไป ${b.pct}% แล้ว ${m(b.spent)} / ${m(b.amount)} (เหลือ ${m(b.amount - b.spent)})`;
@@ -1088,6 +1104,98 @@ async function recurringList(userid) {
     messages: [{ type: "text", text: clip(`${head}\n${lines.join("\n")}\n\nเพิ่ม แก้ไข หรือหยุดชั่วคราวได้ในหน้าเว็บ`, 4900) }],
     quickReply: { items: [open] },
   };
+}
+
+// ---------- "วันนี้" / "เมื่อวาน" / "เดือนนี้" (backend components/period.js)
+const PERIOD_WORDS = {
+  "วันนี้": "today", "ยอดวันนี้": "today", today: "today",
+  "เมื่อวาน": "yesterday", "ยอดเมื่อวาน": "yesterday", yesterday: "yesterday",
+  "เดือนนี้": "month", "ยอดเดือนนี้": "month", month: "month", "this month": "month",
+};
+const PERIOD_TITLE = { today: "📆 ยอดวันนี้", yesterday: "⏪ ยอดเมื่อวาน", month: "🗓️ ยอดเดือนนี้" };
+
+function periodQuickReply() {
+  const msg = (label, text) => ({ type: "action", action: { type: "message", label, text } });
+  const rest = defaultQuickReply().items.filter((i) => !["วันนี้", "เดือนนี้"].includes(i.action.text));
+  return { items: [msg("📆 วันนี้", "วันนี้"), msg("⏪ เมื่อวาน", "เมื่อวาน"), msg("🗓️ เดือนนี้", "เดือนนี้"), ...rest] };
+}
+
+const small = (text, color = "#77766f") => ({ type: "text", text, size: "xs", color, wrap: true });
+
+function periodCard(d) {
+  const isMonth = d.period === "month";
+  const when = isMonth
+    ? `${d.day > 1 ? "1–" : ""}${d.day} ${TH_MONTHS[Number(d.start.slice(5, 7)) - 1]} ${d.start.slice(0, 4)}`
+    : `${thDate(d.start)} ${d.start.slice(0, 4)}`;
+  const walletName = `[${d.wallet.wallet_id}] ${d.wallet.wallet_name || "-"}`;
+  const money = (v, color) => ({ type: "text", text: fmtMoney(v), size: "sm", align: "end", color, weight: "bold" });
+  const line = (label, v, color) => ({ type: "box", layout: "horizontal", contents: [
+    { type: "text", text: label, size: "sm", color: "#52514e", flex: 0 }, money(v, color)] });
+  const body = [
+    { type: "text", text: PERIOD_TITLE[d.period], weight: "bold", size: "md", color: "#0b0b0b" },
+    small(`${when} · กระเป๋า ${clip(walletName, 40)}`),
+    { type: "separator", margin: "md" },
+  ];
+  if (!d.count) {
+    body.push({ type: "text", text: isMonth ? "เดือนนี้ยังไม่มีรายการ" : d.period === "today" ? "วันนี้ยังไม่มีรายการ" : "เมื่อวานไม่มีรายการ",
+      size: "sm", color: "#52514e", margin: "md", wrap: true });
+  } else {
+    body.push({ type: "box", layout: "vertical", spacing: "xs", margin: "md", contents: [
+      line("จ่าย", d.expense, "#d03b3b"), line("รับ", d.income, "#256abf"), line("สุทธิ", d.balance, "#0b0b0b"),
+    ] });
+    if (isMonth && d.prev) {
+      const now = -d.expense;
+      const before = -d.prev.expense;
+      const pm = TH_MONTHS[Number(d.prev.start.slice(5, 7)) - 1];
+      const last = moment.utc(d.prev.end).subtract(1, "day").date();
+      const span = `${last > 1 ? "1–" : ""}${last} ${pm}`;
+      const diff = Math.round(((now - before) / before) * 100);
+      const txt = before > 0
+        ? `เทียบ ${span} จ่าย ${fmtMoney(before, false)} · เดือนนี้${diff === 0 ? "พอ ๆ กัน" : `${diff > 0 ? "มากกว่า" : "น้อยกว่า"} ${Math.abs(diff)}%`}`
+        : `${span} ไม่มีรายจ่าย`;
+      body.push(small(txt));
+    }
+    if (d.top && d.top.length) {
+      body.push({ type: "separator", margin: "md" });
+      const budgets = new Map((d.budgets || []).map((b) => [b.key, b]));
+      body.push({ type: "box", layout: "vertical", spacing: "xs", margin: "md", contents: d.top.map((c) => {
+        const b = budgets.get(c.key);
+        return { type: "box", layout: "horizontal", contents: [
+          { type: "text", text: clip(`${c.icon} ${c.label}${b ? ` · งบ ${b.pct}%` : ""}`, 40), size: "sm", color: b && b.pct > 100 ? "#d03b3b" : "#0b0b0b", flex: 3 },
+          { type: "text", text: fmtMoney(c.total), size: "sm", align: "end", color: "#0b0b0b", flex: 2 },
+        ] };
+      }) });
+    }
+    if (!isMonth && d.recent && d.recent.length) {
+      body.push({ type: "separator", margin: "md" });
+      body.push(small(`${d.count} รายการ${d.count > d.recent.length ? ` (ล่าสุด ${d.recent.length})` : ""}`, "#52514e"));
+      body.push({ type: "box", layout: "vertical", spacing: "xs", contents: d.recent.map((r) => ({
+        type: "box", layout: "horizontal", contents: [
+          { type: "text", text: `${r.time} ${clip(r.note || "-", 30)}`, size: "xs", color: "#52514e", flex: 3 },
+          { type: "text", text: fmtMoney(r.exvalue), size: "xs", align: "end", color: Number(r.exvalue) > 0 ? "#256abf" : "#d03b3b", flex: 2 },
+        ] })) });
+    } else if (isMonth) {
+      body.push(small(`${d.count} รายการ`));
+    }
+  }
+  const alt = d.count
+    ? `${PERIOD_TITLE[d.period]} ${when}: จ่าย ${fmtMoney(d.expense)} รับ ${fmtMoney(d.income)}`
+    : `${PERIOD_TITLE[d.period]} ${when}: ยังไม่มีรายการ`;
+  return {
+    type: "flex", altText: clip(alt, 400),
+    contents: {
+      type: "bubble", size: "kilo",
+      body: { type: "box", layout: "vertical", spacing: "sm", paddingAll: "16px", contents: body },
+      footer: { type: "box", layout: "vertical", paddingAll: "8px", contents: [
+        { type: "button", style: "secondary", height: "sm", action: { type: "uri", label: "🌐 ดูละเอียดในเว็บ", uri: LIFF_URL } },
+      ] },
+    },
+  };
+}
+
+async function periodReply(userid, period) {
+  const d = (await axios.post(`${API_URL}/period`, { uname: userid, period }, { headers: walletHeaders })).data.data;
+  return { messages: [periodCard(d)], quickReply: periodQuickReply() };
 }
 
 // "ยกเลิก <note>" on the 07:00 message: delete that record (only records the
