@@ -1151,7 +1151,9 @@ function periodCard(d) {
       const span = `${last > 1 ? "1–" : ""}${last} ${pm}`;
       const diff = Math.round(((now - before) / before) * 100);
       const txt = before > 0
-        ? `เทียบ ${span} จ่าย ${fmtMoney(before, false)} · เดือนนี้${diff === 0 ? "พอ ๆ กัน" : `${diff > 0 ? "มากกว่า" : "น้อยกว่า"} ${Math.abs(diff)}%`}`
+        ? `เทียบ ${span} จ่าย ${fmtMoney(before, false)} · เดือนนี้${diff === 0 ? "พอ ๆ กัน"
+          : diff >= 900 ? `มากกว่า ${Math.round(now / before).toLocaleString("en-US")} เท่า` // 10x or more reads better than "12345%"
+            : `${diff > 0 ? "มากกว่า" : "น้อยกว่า"} ${Math.abs(diff)}%`}`
         : `${span} ไม่มีรายจ่าย`;
       body.push(small(txt));
     }
