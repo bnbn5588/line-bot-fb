@@ -1084,6 +1084,21 @@ const thDate = (d) => {
   return m ? `${day} ${TH_MONTHS[m - 1]}` : String(d);
 };
 
+// "15 ธ.ค. 70": with the Thai year (2 digits), for end dates
+const thDateY = (d) => `${thDate(d)} ${String((Number(String(d).slice(0, 4)) + 543) % 100).padStart(2, "0")}`;
+
+// "⏭ ถัดไป: ค่าเช่า 15 ธ.ค. (อีก 5 วัน)" — the soonest record of the list
+function recurringNext(items, tz) {
+  const up = items.filter((x) => x.next_date).sort((a, b) => (a.next_date < b.next_date ? -1 : a.next_date > b.next_date ? 1 : 0));
+  if (!up.length) return "";
+  const x = up[0];
+  const same = up.filter((y) => y.next_date === x.next_date).length - 1;
+  const today = moment.tz(tz && moment.tz.zone(tz) ? tz : "Asia/Bangkok").format("YYYY-MM-DD");
+  const n = moment.utc(x.next_date).diff(moment.utc(today), "days");
+  const rel = n <= 0 ? "วันนี้" : n === 1 ? "พรุ่งนี้" : `อีก ${n} วัน`;
+  return `⏭ ถัดไป: ${clip(x.note, 40)} ${thDate(x.next_date)} (${rel})` + (same ? ` และอีก ${same} รายการ` : "");
+}
+
 async function recurringList(userid) {
   const d = (await axios.post(`${API_URL}/recurring`, { uname: userid, action: "list" }, { headers: walletHeaders })).data.data;
   const head = `🔁 รายการประจำ · กระเป๋า [${d.wallet.wallet_id}] ${clip(d.wallet.wallet_name || "-", 40)}`;
@@ -1099,9 +1114,12 @@ async function recurringList(userid) {
   }
   const lines = d.items.map((x) => `${x.category.icon} ${clip(x.note, 40)} ${fmtMoney(x.exvalue)}
     ทุกวันที่ ${x.day} · ` +
-    (x.paused ? "⏸ หยุดชั่วคราว" : `ครั้งถัดไป ${thDate(x.next_date)}`) + (x.notify ? "" : " · 🔕 ไม่แจ้ง"));
+    (x.paused ? "⏸ หยุดชั่วคราว" : x.ended ? "✅ สิ้นสุดแล้ว"
+      : `ครั้งถัดไป ${thDate(x.next_date)}` + (x.end_date ? ` · ถึง ${thDateY(x.end_date)}` : "")) +
+    (x.notify || x.ended ? "" : " · 🔕 ไม่แจ้ง"));
+  const next = recurringNext(d.items, d.wallet.timezone);
   return {
-    messages: [{ type: "text", text: clip(`${head}\n${lines.join("\n")}\n\nเพิ่ม แก้ไข หรือหยุดชั่วคราวได้ในหน้าเว็บ`, 4900) }],
+    messages: [{ type: "text", text: clip(`${head}${next ? `\n${next}` : ""}\n\n${lines.join("\n")}\n\nเพิ่ม แก้ไข หรือหยุดชั่วคราวได้ในหน้าเว็บ`, 4900) }],
     quickReply: { items: [open] },
   };
 }
