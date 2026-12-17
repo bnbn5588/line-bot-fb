@@ -965,10 +965,13 @@ function recordCard(d, { wallet, time, avg }) {
   };
 }
 
-// "🏷️ @รถ · เดือนนี้ −3,200 (4 รายการ)" under the amount (d.tag_month from /add)
+// "🏷️ @รถ · เดือนนี้ −3,200 (4 รายการ)" under the amount (d.tag_month from /add:
+// the record's month)
 function tagLine(d) {
   const m = d.tag_month;
-  return `🏷️ @${d.tag}` + (m && m.count ? ` · เดือนนี้ ${fmtMoney(m.expense)} (${m.count} รายการ)` : "");
+  // a record dated in another month: name that month instead of "เดือนนี้"
+  const when = m && m.month && m.current === false ? `เดือน ${thMonthY(m.month)}` : "เดือนนี้";
+  return `🏷️ @${d.tag}` + (m && m.count ? ` · ${when} ${fmtMoney(m.expense)} (${m.count} รายการ)` : "");
 }
 
 // d.budget from /add or /setCategory: this record took the category past 80%
