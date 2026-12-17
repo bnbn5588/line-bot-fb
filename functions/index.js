@@ -367,6 +367,17 @@ async function handle_message(event) {
       }
     }
 
+    // Tags ("แท็ก" / "แท็ก รถ" / "tags" / "tag car"): records grouped across
+    // categories by "@name" in the note (backend components/tags.js)
+    const tagCmd = tagCommand(msg_from_user);
+    if (tagCmd) {
+      try {
+        return await tagReply(userid, tagCmd.tag);
+      } catch (error) {
+        return apiErrorMessage(error, "No wallet found, please create wallet first");
+      }
+    }
+
     // Totals of the current wallet: "วันนี้" / "เมื่อวาน" / "เดือนนี้" (today /
     // yesterday / month), in the wallet's own time zone (backend /api/period).
     if (Object.hasOwn(PERIOD_WORDS, notifyKey)) {
@@ -910,7 +921,7 @@ function recordCard(d, { wallet, time, avg }) {
   const walletName = wallet && wallet.wallet_name ? `[${wallet.wallet_id}] ${wallet.wallet_name}` : `[${d.wallet_id}]`;
   return {
     type: "flex",
-    altText: clip(`${d.budget ? budgetText(d.budget) + " · " : ""}บันทึก ${fmtMoney(d.exvalue)} ${d.detail} (${cat.icon} ${cat.label})`, 400),
+    altText: clip(`${d.budget ? budgetText(d.budget) + " · " : ""}บันทึก ${fmtMoney(d.exvalue)} ${d.detail} (${cat.icon} ${cat.label})${d.tag ? ` @${d.tag}` : ""}`, 400),
     contents: {
       type: "bubble",
       size: "kilo",
@@ -925,6 +936,7 @@ function recordCard(d, { wallet, time, avg }) {
           { type: "text", text: fmtMoney(d.exvalue), weight: "bold", size: "xxl", color: isIncome ? "#256abf" : "#d03b3b" },
           ...(d.budget ? [{ type: "text", text: budgetText(d.budget), size: "xs", wrap: true, weight: "bold",
             color: d.budget.level === "over" ? "#d03b3b" : "#b86e00", margin: "sm" }] : []),
+          ...(d.tag ? [{ type: "text", text: tagLine(d), size: "xs", wrap: true, color: "#52514e", margin: "sm" }] : []),
           { type: "separator", margin: "md" },
           { type: "box", layout: "vertical", spacing: "xs", margin: "md", contents: [
             kv("วันที่", `${d.targetdate} ${String(time || "").slice(0, 5)}`.trim()),
@@ -951,6 +963,12 @@ function recordCard(d, { wallet, time, avg }) {
       },
     },
   };
+}
+
+// "🏷️ @รถ · เดือนนี้ −3,200 (4 รายการ)" under the amount (d.tag_month from /add)
+function tagLine(d) {
+  const m = d.tag_month;
+  return `🏷️ @${d.tag}` + (m && m.count ? ` · เดือนนี้ ${fmtMoney(m.expense)} (${m.count} รายการ)` : "");
 }
 
 // d.budget from /add or /setCategory: this record took the category past 80%
@@ -1122,6 +1140,53 @@ async function recurringList(userid) {
     messages: [{ type: "text", text: clip(`${head}${next ? `\n${next}` : ""}\n\n${lines.join("\n")}\n\nเพิ่ม แก้ไข หรือหยุดชั่วคราวได้ในหน้าเว็บ`, 4900) }],
     quickReply: { items: [open] },
   };
+}
+
+// ---------- "แท็ก" / "แท็ก รถ" (backend /api/tags, components/tags.js)
+// -> { tag: null } (list), { tag: "รถ" } or null when not a tag command
+function tagCommand(text) {
+  const m = /^(?:แท็ก|แทก|tags?)(?:\s+@?(\S+))?$/i.exec(String(text || "").trim());
+  return m ? { tag: m[1] || null } : null;
+}
+const thMonthY = (ym) => `${TH_MONTHS[Number(ym.slice(5, 7)) - 1]} ${String((Number(ym.slice(0, 4)) + 543) % 100).padStart(2, "0")}`;
+
+async function tagReply(userid, tag) {
+  const d = (await axios.post(`${API_URL}/tags`, { uname: userid, ...(tag ? { tag } : {}) }, { headers: walletHeaders })).data.data;
+  const head = `กระเป๋า [${d.wallet.wallet_id}] ${clip(d.wallet.wallet_name || "-", 40)}`;
+  const open = { type: "action", action: { type: "uri", label: "🌐 ดูในเว็บ", uri: LIFF_URL } };
+  const how = "ใส่ @ชื่อแท็ก ในโน้ต เช่น -1500 น้ำมัน @รถ แล้วพิมพ์ \"แท็ก รถ\" เพื่อดูยอดรวม";
+  if (!tag) {
+    if (!d.tags.length) {
+      return { messages: [{ type: "text", text: `🏷️ แท็ก · ${head}\nยังไม่มีแท็ก\n\n${how}` }], quickReply: { items: [open] } };
+    }
+    const lines = d.tags.slice(0, 30).map((x) => x.count
+      ? `@${x.tag}  ${fmtMoney(x.expense + x.income)} · ${x.count} รายการ · ล่าสุด ${thDateY(x.last)}`
+      : `@${x.tag}  (มีในรายการประจำ ยังไม่มีรายการ)`);
+    const more = d.tags.length > 30 ? `\n…และอีก ${d.tags.length - 30} แท็ก` : "";
+    const buttons = d.tags.slice(0, 12).map((x) => ({ type: "action", action: { type: "message", label: clip(`🏷️ ${x.tag}`, 20), text: `แท็ก ${x.tag}` } }));
+    return {
+      messages: [{ type: "text", text: clip(`🏷️ แท็ก · ${head}\n\n${lines.join("\n")}${more}\n\nกดปุ่มด้านล่างเพื่อดูยอดของแท็ก`, 4900) }],
+      quickReply: { items: [...buttons, open] },
+    };
+  }
+  const x = d.summary;
+  if (!x.count) {
+    return { messages: [{ type: "text", text: `🏷️ @${x.tag} · ${head}\nยังไม่มีรายการในแท็กนี้\n\n${how}` }], quickReply: { items: [open] } };
+  }
+  const lines = [
+    `🏷️ @${x.tag} · ${head}`,
+    `เดือนนี้: ${fmtMoney(x.month.expense)} (${x.month.count} รายการ)`,
+    `ทั้งหมด: ${fmtMoney(x.expense)} (${x.count} รายการ ตั้งแต่ ${thDateY(x.first)})`,
+    ...(x.income ? [`รายรับในแท็ก: ${fmtMoney(x.income)}`] : []),
+    "",
+    "แยกตามหมวด",
+    ...x.by_category.slice(0, 12).map((c) => `${c.category.icon} ${c.category.label}  ${fmtMoney(c.total)} (${c.count})`),
+    "",
+    "รายเดือน",
+    ...x.by_month.slice(0, 6).map((m) => `${thMonthY(m.month)}  ${fmtMoney(m.expense + m.income)} (${m.count})`),
+    ...(x.by_month.length > 6 ? [`…ดูเดือนก่อนหน้าได้ในเว็บ`] : []),
+  ];
+  return { messages: [{ type: "text", text: clip(lines.join("\n"), 4900) }], quickReply: { items: [open] } };
 }
 
 // ---------- "วันนี้" / "เมื่อวาน" / "เดือนนี้" (backend components/period.js)

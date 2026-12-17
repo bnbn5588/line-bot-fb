@@ -42,6 +42,7 @@ Firebase Function: LineBot
 | `summary on` / `summary off` (`เปิด/ปิดสรุปรายเดือน`) | Monthly summary on the 1st | `ปิดสรุปรายเดือน` |
 | `weekly on` / `weekly off` (`เปิด/ปิดสรุปรายสัปดาห์`) | Weekly summary every Monday 09:00 (Thai time) | `เปิดสรุปรายสัปดาห์` |
 | `remind on` / `remind off` (`เปิด/ปิดเตือนจด`) | Reminder at 21:00 (Thai time) on days with no record; its "วันนี้ไม่ได้ใช้เงิน" button skips today | `เปิดเตือนจด` |
+| `แท็ก` / `tags`, `แท็ก รถ` / `tag car` | Tags of the active wallet with totals, or one tag's month / all-time totals by category and month. A tag is `@name` in a record's note (`-1500 น้ำมัน @รถ`); the record card then shows the tag's month total | `แท็ก รถ` |
 | `recurring` / `ประจำ` | List the active wallet's recurring items (set them in the web app), starting with the soonest ("⏭ ถัดไป") and showing end dates; recorded automatically at 07:00 Thai time with an undo button (7 days) | `ประจำ` |
 | `+[amount] [note]` | Add income | `+500 salary` |
 | `-[amount] [note]` | Add expense (commas allowed, up to 2 decimals) | `-1,500.50 rent` |
