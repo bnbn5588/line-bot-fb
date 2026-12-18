@@ -34,6 +34,7 @@ Firebase Function: LineBot
 | `sumbynote -m` | This month's expenses by note | `sumbynote -m` |
 | `sumbynote -m [YYYY-MM]` | Specific month's expenses by note | `sumbynote -m 2024-03` |
 | `avgbymonth` | Average daily balance per month | `avgbymonth` |
+| `วันนี้` / `เมื่อวาน` / `เดือนนี้` (`today` / `yesterday` / `month`) | Card with the period's spent / received / net, top categories and the newest 5 records (time on a day card, date on the month card); the month card also compares with last month's same days and shows budget % | `เดือนนี้` |
 | `wallet` | List all wallets (`*` = active) | `wallet` |
 | `wallet [id]` | Switch active wallet | `wallet 3` |
 | `rename [name]` / `เปลี่ยนชื่อกระเป๋า [name]` | Rename the active wallet | `rename Travel` |

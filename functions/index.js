@@ -1254,12 +1254,14 @@ function periodCard(d) {
         ] };
       }) });
     }
-    if (!isMonth && d.recent && d.recent.length) {
+    // Newest records: the time on a day card, the date on the month card
+    // (an older backend sends no month list: the count alone, as before)
+    if (d.recent && d.recent.length) {
       body.push({ type: "separator", margin: "md" });
       body.push(small(`${d.count} รายการ${d.count > d.recent.length ? ` (ล่าสุด ${d.recent.length})` : ""}`, "#52514e"));
       body.push({ type: "box", layout: "vertical", spacing: "xs", contents: d.recent.map((r) => ({
         type: "box", layout: "horizontal", contents: [
-          { type: "text", text: `${r.time} ${clip(r.note || "-", 30)}`, size: "xs", color: "#52514e", flex: 3 },
+          { type: "text", text: `${isMonth && r.date ? thDate(r.date) : r.time} ${clip(r.note || "-", 30)}`, size: "xs", color: "#52514e", flex: 3 },
           { type: "text", text: fmtMoney(r.exvalue), size: "xs", align: "end", color: Number(r.exvalue) > 0 ? "#256abf" : "#d03b3b", flex: 2 },
         ] })) });
     } else if (isMonth) {
